@@ -31,7 +31,11 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
+      # The branch tip when the job starts, not the commit from when it was queued: a shift
+      # that waited behind the previous one would otherwise start without its data.
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref }}
       - uses: astral-sh/setup-uv@v6
       - run: uv sync
       - name: Collect vehicle positions
@@ -53,10 +57,20 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add data
-          git diff --cached --quiet && exit 0
-          git commit -m "data: shift ending $(date -u +%Y-%m-%dT%H:%MZ)"
-          for i in 1 2 3 4 5; do git pull --rebase -q && git push -q && exit 0; sleep $((i * 10)); done
+          msg="data: shift ending $(date -u +%Y-%m-%dT%H:%MZ)"
+          # The day files are gzip, so git can't merge two shifts' edits to one of them.
+          # Instead, when main has moved on, start from it and process the shift again:
+          # processing merges into the day files and never double-counts.
+          for i in 1 2 3 4 5; do
+            git add data
+            git diff --cached --quiet && exit 0
+            git commit -q -m "$msg"
+            git push -q origin "HEAD:${GITHUB_REF_NAME}" && exit 0
+            sleep $((i * 10))
+            git fetch -q origin "$GITHUB_REF_NAME"
+            git reset -q --hard FETCH_HEAD
+            uv run wego process positions.csv
+          done
           exit 1
       - name: Build the site
         if: always()
