@@ -66,6 +66,18 @@ the percentages to settle; until then the site labels its results as early.
 - Raw positions from each shift are kept for 30 days as a workflow artifact, so any scored event
   can be checked against the GPS reports behind it.
 
+### Data gap and recovery
+
+From November 10 to December 10, 2026, 42 shifts recorded bus positions but their results were
+never committed: the commit step hit a conflict on the compressed day files and dropped the
+shift's events. The fix landed December 10. The raw positions from those shifts had been saved, and
+on December 30 they were scored again against the schedule each one ran under, taken from the
+[Mobility Database](https://mobilitydatabase.org) archive of WeGo's feed (dataset hashes match the
+versions this repository recorded at the time: 6 shifts on `5cdf6f79ce77`, 36 on `7e6c57f7f20b`).
+That added 62,409 departures and raised coverage for those days from 39% to 61% of scheduled
+trips, against 64% for December 12 to 29. Events already committed were kept; no departure is
+counted twice.
+
 Sources: WeGo's [GTFS-Realtime vehicle positions](http://transitdata.nashvillemta.org/TMGTFSRealTimeWebService/vehicle/vehiclepositions.pb)
 (served over http only) and [static GTFS schedule](https://www.wegotransit.com/GoogleExport/google_transit.zip).
 Not affiliated with WeGo Public Transit.
