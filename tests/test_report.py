@@ -3,8 +3,8 @@
 from pathlib import Path
 
 from wego_on_time.collect import collect, rows
-from wego_on_time.report import build_report, page, period, status, summarize, wilson
-from wego_on_time.schedule import scheduled_epoch
+from wego_on_time.report import build_report, day_range, page, period, status, summarize, wilson
+from wego_on_time.schedule import Schedule, Stop, Trip, scheduled_epoch
 
 
 def ev(delay, route="52", stop="S1", day="20261109", hour=8):
@@ -85,3 +85,31 @@ def test_collector_keeps_each_report_once_and_survives_a_failed_poll(tmp_path: P
     lines = out.read_text().splitlines()
     assert lines[0] == "ts,vehicle,trip_id,start_date,route_id,lat,lon" and len(lines) == 3
     assert len(rows(feed(1))) == 1
+
+
+def test_the_range_comes_from_the_spread_between_days():
+    # 10 days, 100 departures each. Same total (80%), but in one case every day is alike
+    # and in the other half the days are at 95% and half at 65%.
+    alike, uneven = [(80, 100)] * 10, [(95, 100), (65, 100)] * 5
+    a, u = day_range(alike), day_range(uneven)
+    assert a == wilson(800, 1000)  # never narrower than counting departures gives
+    # by hand: sd of the day shares is 0.1581, over sqrt(10) = 0.05, times t(9) = 2.262
+    assert abs((u[1] - u[0]) / 2 - 0.05 * 2.262) < 0.001
+    assert u[0] < 0.8 < u[1]
+
+
+def test_the_range_from_one_day_falls_back_to_the_count():
+    assert day_range([(80, 100)]) == wilson(80, 100)
+    assert day_range([]) == (0.0, 1.0)
+
+
+def test_summary_uses_the_day_range():
+    rows_ = [ev(d, day=day) for day, d in [("20261109", 0), ("20261110", 400), ("20261111", 0)] for _ in range(50)]
+    lo, hi = summarize(rows_)["ci"]
+    assert hi - lo > 2 * (wilson(100, 150)[1] - wilson(100, 150)[0])
+
+
+def test_the_star_train_is_not_a_scheduled_bus():
+    s = Schedule("t", {}, {}, {i: Trip(i, r, "", [Stop(1, "A", 0)], "wk") for i, r in [("a", "52"), ("b", "90")]},
+                 {"wk": ({0}, "20261101", "20261130")})
+    assert [t.route for t in s.scheduled_trips("20261109")] == ["52"]

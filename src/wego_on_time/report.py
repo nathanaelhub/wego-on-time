@@ -44,13 +44,34 @@ def wilson(k: int, n: int, z: float = 1.96) -> tuple[float, float]:
     return (max(0.0, centre - half), min(1.0, centre + half))
 
 
+T95 = [12.706, 4.303, 3.182, 2.776, 2.571, 2.447, 2.365, 2.306, 2.262]  # t, 1 to 9 degrees of freedom
+
+
+def day_range(days: list[tuple[int, int]]) -> tuple[float, float]:
+    """95% range for a share, from [(on time, departures)] per service day. Buses out on the
+    same day share its weather and traffic, so days are what vary, not single departures.
+    Never narrower than the range that counting departures alone would give."""
+    k, n, d = sum(a for a, _ in days), sum(b for _, b in days), len(days)
+    lo, hi = wilson(k, n)
+    if d < 2 or not n:
+        return (lo, hi)
+    p, v, z = k / n, d - 1, 1.96
+    t = T95[v - 1] if v <= len(T95) else z + (z**3 + z) / (4 * v) + (5 * z**5 + 16 * z**3 + 3 * z) / (96 * v * v)
+    half = t * math.sqrt(d / v * sum((a - p * b) ** 2 for a, b in days)) / n
+    return (max(0.0, min(lo, p - half)), min(1.0, max(hi, p + half)))
+
+
 def summarize(rows: list[dict], early: int = EARLY, late: int = LATE) -> dict:
     n = len(rows)
     counts = defaultdict(int)
+    by_day = defaultdict(lambda: [0, 0])
     for r in rows:
-        counts[status(r["delay"], early, late, r.get("kind", "dep"))] += 1
+        st = status(r["delay"], early, late, r.get("kind", "dep"))
+        counts[st] += 1
+        by_day[r["service_date"]][0] += st == "on_time"
+        by_day[r["service_date"]][1] += 1
     delays = sorted(r["delay"] for r in rows)
-    lo, hi = wilson(counts["on_time"], n)
+    lo, hi = day_range([tuple(x) for x in by_day.values()])
     return {
         "n": n, "on_time": counts["on_time"], "early": counts["early"], "late": counts["late"],
         "on_time_pct": counts["on_time"] / n if n else None, "ci": [lo, hi],

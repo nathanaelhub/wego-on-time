@@ -40,7 +40,7 @@ jobs:
       - run: uv sync
       - name: Collect vehicle positions
         run: uv run wego collect --hours "${{ inputs.hours || '5.25' }}" --out positions.csv
-      - name: Keep the raw positions for 30 days
+      - name: Keep the raw positions for 90 days
         if: always()
         run: gzip -kf positions.csv
       - uses: actions/upload-artifact@v4
@@ -48,7 +48,7 @@ jobs:
         with:
           name: positions-${{ github.run_id }}
           path: positions.csv.gz
-          retention-days: 30
+          retention-days: 90
       - name: Score timepoints
         if: always()
         run: uv run wego process positions.csv
