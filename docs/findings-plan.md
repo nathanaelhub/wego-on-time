@@ -60,3 +60,15 @@ time, for service days December 2 to 30, 2026, by route and by time of day.
 One month, in winter, with holidays. A bus that never ran isn't counted as late. A few stops are
 poorly matched whatever the method, because buses stop more than 100 m from the mapped point (the
 airport, Hickory Hollow, Hillsboro Transit Center). This describes punctuality, not its causes.
+
+## Amendment 1, December 31, 2026 (still before any delay was read)
+
+WeGo publishes its own figures in its monthly board materials: a systemwide bus on-time share each
+month and a table by route each quarter. That gives an outside figure to check against, which the
+plan above didn't have.
+
+- Compare the system figure, and the order of the routes, with WeGo's latest published ones. The
+  periods differ (WeGo's are from before December), so an exact match isn't expected.
+- If the system figure is more than 5 points from WeGo's, or a route is more than 10 points from
+  WeGo's, find out why before publishing, by opening those rows rather than by reporting the gap.
+- The window stays inside one timetable: WeGo's current one runs to January 2, 2027.
