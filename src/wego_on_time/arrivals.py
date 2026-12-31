@@ -10,6 +10,11 @@ NEAR metres; within that pass:
   gap to the next report), because a bus that's early is supposed to wait at a
   timepoint, and riders care about when it leaves.
 
+Buses report about every 30 seconds, so one that drives through a stop often has
+no report within NEAR of it. When the straight line between two reports passes
+within NEAR, the bus is placed on that line at the stop, at the time it would
+have got there at a steady speed.
+
 A pass seen only through a gap of more than MAX_GAP seconds between reports is
 not scored: the bus could have been anywhere in between.
 """
@@ -21,6 +26,7 @@ import gzip
 import math
 from collections import defaultdict
 from dataclasses import asdict, dataclass
+from datetime import datetime, timedelta
 from pathlib import Path
 
 from .schedule import Schedule, Stop, scheduled_epoch
@@ -38,6 +44,7 @@ class Ping:
     lat: float
     lon: float
     vehicle: str = ""
+    on_path: bool = False  # not a report: a point on the line between two reports, where it passes a stop
 
 
 @dataclass
@@ -60,6 +67,33 @@ def metres(lat1, lon1, lat2, lon2) -> float:
     dp, dl = p2 - p1, math.radians(lon2 - lon1)
     a = math.sin(dp / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2) ** 2
     return 2 * r * math.asin(math.sqrt(a))
+
+
+def on_path(a: Ping, b: Ping, lat: float, lon: float) -> Ping | None:
+    """Where the straight line from report a to report b passes within NEAR of a stop
+    that neither report is within NEAR of, and when; None if it doesn't."""
+    ky = math.pi * 6371000.0 / 180
+    kx = ky * math.cos(math.radians(lat))
+    ax, ay, bx, by = (a.lon - lon) * kx, (a.lat - lat) * ky, (b.lon - lon) * kx, (b.lat - lat) * ky
+    if min(math.hypot(ax, ay), math.hypot(bx, by)) < NEAR:
+        return None
+    dx, dy = bx - ax, by - ay
+    length2 = dx * dx + dy * dy
+    f = -(ax * dx + ay * dy) / length2 if length2 else -1.0
+    if not 0 < f < 1 or math.hypot(ax + f * dx, ay + f * dy) >= NEAR:
+        return None
+    return Ping(round(a.ts + f * (b.ts - a.ts)), a.lat + f * (b.lat - a.lat), a.lon + f * (b.lon - a.lon), a.vehicle, True)
+
+
+def fill_passes(pings: list[Ping], places: list[tuple[float, float]]) -> list[Ping]:
+    """The reports, plus a point for each stop the bus drove through between two of them."""
+    out = pings[:1]
+    for a, b in zip(pings, pings[1:]):
+        if b.ts - a.ts <= MAX_GAP:
+            between = [on_path(a, b, lat, lon) for lat, lon in places]
+            out += sorted((p for p in between if p), key=lambda p: p.ts)
+        out.append(b)
+    return out
 
 
 def passes(d: list[float], start: int = 0) -> list[tuple[int, int, bool]]:
@@ -87,11 +121,15 @@ def timed(pings: list[Ping], d: list[float], visit: tuple[int, int, bool], kind:
     if kind == "arr":
         at = [i for i in range(j, k + 1) if d[i] <= min(d[j:k + 1]) + DWELL]
         i = at[0]
+        if pings[i].on_path:
+            return pings[i].ts
         if i == 0 or pings[i].ts - pings[i - 1].ts > MAX_GAP:
             return None
         return round((pings[i - 1].ts + pings[i].ts) / 2)
     if not left or k + 1 >= len(pings) or pings[k + 1].ts - pings[k].ts > MAX_GAP:
         return None  # never saw it leave
+    if pings[k].on_path:
+        return pings[k].ts  # drove through: it left when it passed
     return round((pings[k].ts + pings[k + 1].ts) / 2)
 
 
@@ -115,25 +153,40 @@ def start_visit(pings: list[Ping], sched: Schedule, stops: list[Stop]):
     A bus is often labelled with its next trip early: arriving at the end of the
     previous one, idling nearby, or driving empty through downtown on the way to
     the start (passing other timepoints as it goes). The trip begins at the last
-    visit to its first stop before the bus is next seen at its second timepoint.
+    visit to its first stop before the bus is next seen at its second timepoint,
+    or at the first later one it is seen at when the second is never matched
+    (some buses stop too far from the mapped point). Timepoints beside the first
+    stop can't show that the bus has moved on, so they're passed over.
 
     Returns that visit; None when the bus was never at the first stop (the trip
     began before collection did) or the trip has no first stop; False when it was
-    at the first stop but never seen at the second timepoint afterwards.
+    at the first stop but never seen at a later timepoint afterwards.
     """
     if not stops[0].first or len(stops) < 2:
         return None
     lat, lon, _ = sched.stops[stops[0].stop_id]
-    nlat, nlon, _ = sched.stops[stops[1].stop_id]
     here = passes([metres(p.lat, p.lon, lat, lon) for p in pings])
     if not here:
         return None
-    there = passes([metres(p.lat, p.lon, nlat, nlon) for p in pings])
-    for v in there:
-        before = [h for h in here if h[1] < v[0]]
-        if before:
-            return before[-1]
+    for s in stops[1:]:
+        nlat, nlon, _ = sched.stops[s.stop_id]
+        if metres(lat, lon, nlat, nlon) <= LEAVE:
+            continue
+        for v in passes([metres(p.lat, p.lon, nlat, nlon) for p in pings]):
+            before = [h for h in here if h[1] < v[0]]
+            if before:
+                return before[-1]
     return False
+
+
+def service_date(start_date: str, first: int, pings: list[Ping]) -> str:
+    """The service day a trip belongs to. The feed dates a trip that starts after midnight
+    by the calendar day; the schedule counts it (24:10) in the evening before."""
+    if first < 24 * 3600:
+        return start_date
+    before = (datetime.strptime(start_date, "%Y%m%d") - timedelta(days=1)).strftime("%Y%m%d")
+    mid = pings[len(pings) // 2].ts
+    return min((start_date, before), key=lambda d: abs(mid - scheduled_epoch(d, first)))
 
 
 def trip_events(sched: Schedule, trip_id: str, start_date: str, pings: list[Ping]) -> list[Event]:
@@ -145,6 +198,8 @@ def trip_events(sched: Schedule, trip_id: str, start_date: str, pings: list[Ping
     stops = [s for s in trip.stops if s.stop_id in sched.stops]
     if not stops:
         return []
+    day = service_date(start_date, stops[0].sched, pings)
+    pings = fill_passes(pings, [sched.stops[s.stop_id][:2] for s in stops])
     begin = start_visit(pings, sched, stops)
     if begin is False:
         return []  # at its starting stop but never seen moving on: nothing to score yet
@@ -163,10 +218,10 @@ def trip_events(sched: Schedule, trip_id: str, start_date: str, pings: list[Ping
         if seen is None:
             continue
         when, pos = seen
-        due = scheduled_epoch(start_date, s.sched)
+        due = scheduled_epoch(day, s.sched)
         if abs(when - due) > MAX_DELAY:
             continue
-        out.append(Event(start_date, trip.route, trip_id, s.seq, s.stop_id, kind, due, when, when - due,
+        out.append(Event(day, trip.route, trip_id, s.seq, s.stop_id, kind, due, when, when - due,
                          pings[pos].vehicle))
     return out
 
