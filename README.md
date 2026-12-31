@@ -6,9 +6,10 @@ published schedule. The results are on a page anyone can read, by route, time of
 
 **Live site:** https://nathanaelhub.github.io/wego-on-time/
 
-Riders know their bus is "always late", and the agency reports a systemwide number. This measures
-it route by route, from WeGo's own public data, with the method and the raw counts open, so the
-number can be checked rather than argued about.
+Riders know their bus is "always late", and WeGo reports its own on-time figures to its board: a
+systemwide number each month and a table by route each quarter. This measures the same thing
+independently, from WeGo's public GPS feed, by route, stop and time of day, with the method and the
+raw counts open, so the numbers can be checked rather than argued about.
 
 ## How it's measured
 
