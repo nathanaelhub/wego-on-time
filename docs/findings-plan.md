@@ -72,3 +72,14 @@ plan above didn't have.
 - If the system figure is more than 5 points from WeGo's, or a route is more than 10 points from
   WeGo's, find out why before publishing, by opening those rows rather than by reporting the gap.
 - The window stays inside one timetable: WeGo's current one runs to January 2, 2027.
+
+## Amendment 2, December 31, 2026 (still before any delay was read)
+
+After the first rebuild most routes had about 85% of their trips scored, but routes 22 (24%),
+29 (20%) and 55 (51%) hadn't moved. Many of their trips have two timepoints, the start and the end,
+and the feed gives the bus its next trip's label shortly before it reaches the end. So the bus was
+never "seen at a later timepoint" and its departure was dropped.
+
+New rule: a trip has also started once the bus has got four fifths of the way from its first stop
+to a later timepoint. The existing test for a bus that leaves and is only seen part of the way
+(800 m of 1,100 m) still has to come out unscored.

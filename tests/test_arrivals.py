@@ -157,7 +157,8 @@ def test_a_bus_driving_through_between_two_reports_is_timed_on_the_path():
 
 def test_a_path_across_a_long_gap_is_still_not_scored():
     pts = [(0, A), (30, A + 400 * M), (250, B - 180 * M), (400, B + 180 * M)]  # 150 s between reports
-    assert [e.stop_id for e in trip_events(sched(ORIGIN), "t", "20261109", track(pts))] == []
+    ev = trip_events(sched(ORIGIN), "t", "20261109", track(pts))
+    assert [(e.stop_id, e.delay) for e in ev] == [("A", 15)]  # it left A and got near B; B itself has no time
 
 
 def test_a_path_that_misses_the_stop_is_not_a_pass():
@@ -179,13 +180,15 @@ def test_a_missed_second_timepoint_does_not_drop_the_trip():
 
 
 def test_a_loop_back_to_the_start_is_not_taken_for_a_later_timepoint():
-    # B is missed and the next timepoint is the starting stop again: an early swing past A must not
-    # become the trip's start just because the bus is "seen at a later timepoint" (A itself)
+    # B is missed and the next timepoint is the starting stop again: the early swing past A must not
+    # become the trip's start just because the bus is "seen at a later timepoint" (A itself). It got
+    # within 210 m of B, so the departure at t=0 counts, not the one 28 minutes early.
     side = 0.0023
     stops = [Stop(1, "A", 8 * 3600, first=True), Stop(5, "B", 8 * 3600 + 300), Stop(9, "A", 8 * 3600 + 600)]
     pings = track([(-1700, A), (-1670, A + 360 * M), (-1640, A + 700 * M), (-60, A), (0, A), (30, A + 400 * M)]) + \
         [Ping(T0 + 300, B, LON + side, "v1")]
-    assert trip_events(sched(stops), "t", "20261109", pings) == []
+    ev = trip_events(sched(stops), "t", "20261109", pings)
+    assert [(e.stop_id, e.delay) for e in ev] == [("A", 15)]
 
 
 def test_a_trip_starting_after_midnight_belongs_to_the_evening_before():
@@ -196,3 +199,13 @@ def test_a_trip_starting_after_midnight_belongs_to_the_evening_before():
     for label in ("20261110", "20261109"):  # right whichever way the feed dates it
         ev = trip_events(sched(stops), "t", label, pings)
         assert [(e.service_date, e.stop_id, e.delay) for e in ev] == [("20261109", "A", 15), ("20261109", "B", 15)]
+
+
+def test_a_trip_relabelled_just_before_its_last_stop_still_left_its_first():
+    # routes 22, 29 and 55: two timepoints, and the feed gives the bus its next trip's label
+    # shortly before the end of the line, so it's never seen there under this one
+    stops = [Stop(1, "A", 8 * 3600, first=True), Stop(9, "C", 8 * 3600 + 600, last=True)]
+    pts = [(-1700, A), (-1670, A + 360 * M), (-1640, A + 700 * M),  # the end of its previous trip
+           (-60, A), (0, A), (30, A + 400 * M), (300, B), (500, C - 300 * M)]
+    ev = trip_events(sched(stops), "t", "20261109", track(pts))
+    assert [(e.stop_id, e.delay) for e in ev] == [("A", 15)]

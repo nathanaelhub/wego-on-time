@@ -35,6 +35,7 @@ NEAR = 100.0  # metres: within this the bus is at or passing the stop
 LEAVE = 300.0  # metres: it has only left once it's this far away (GPS and layover spots wobble around NEAR)
 DWELL = 25.0  # metres beyond its closest point that still count as "arrived" at the end of a line
 MAX_GAP = 120  # seconds between reports
+NEARLY = 0.2  # a bus within this share of the way to a later timepoint has set off, even if it isn't seen there
 MAX_DELAY = 3600  # a "delay" beyond an hour is a mislabelled trip, not lateness
 
 
@@ -155,8 +156,10 @@ def start_visit(pings: list[Ping], sched: Schedule, stops: list[Stop]):
     the start (passing other timepoints as it goes). The trip begins at the last
     visit to its first stop before the bus is next seen at its second timepoint,
     or at the first later one it is seen at when the second is never matched
-    (some buses stop too far from the mapped point). Timepoints beside the first
-    stop can't show that the bus has moved on, so they're passed over.
+    (some buses stop too far from the mapped point). Failing that, getting most of
+    the way to one is enough: the feed often gives a bus its next trip's label just
+    before the end of the line. Timepoints beside the first stop can't show that the
+    bus has moved on, so they're passed over.
 
     Returns that visit; None when the bus was never at the first stop (the trip
     began before collection did) or the trip has no first stop; False when it was
@@ -168,14 +171,21 @@ def start_visit(pings: list[Ping], sched: Schedule, stops: list[Stop]):
     here = passes([metres(p.lat, p.lon, lat, lon) for p in pings])
     if not here:
         return None
+    later = []
     for s in stops[1:]:
         nlat, nlon, _ = sched.stops[s.stop_id]
-        if metres(lat, lon, nlat, nlon) <= LEAVE:
-            continue
-        for v in passes([metres(p.lat, p.lon, nlat, nlon) for p in pings]):
+        way = metres(lat, lon, nlat, nlon)
+        if way > LEAVE:
+            later.append((way, [metres(p.lat, p.lon, nlat, nlon) for p in pings]))
+    for _, d in later:
+        for v in passes(d):
             before = [h for h in here if h[1] < v[0]]
             if before:
                 return before[-1]
+    for way, d in later:
+        for i in range(here[0][1] + 1, len(d)):
+            if d[i] < NEARLY * way:
+                return [h for h in here if h[1] < i][-1]
     return False
 
 
