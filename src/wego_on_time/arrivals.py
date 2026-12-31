@@ -222,17 +222,18 @@ def trip_events(sched: Schedule, trip_id: str, start_date: str, pings: list[Ping
             d = [metres(p.lat, p.lon, lat, lon) for p in pings]
             when = timed(pings, d, begin, kind)
             seen = None if when is None else (when, begin[1])
-            pos = begin[1]  # nothing before the trip really started counts, timed or not
+            pos = begin[1] + 1  # nothing before the trip really started counts, timed or not
         else:
             seen = observe(pings, lat, lon, pos, kind)
         if seen is None:
             continue
-        when, pos = seen
+        when, at = seen
+        pos = at + 1  # each stop needs its own visit: a loop's return isn't the departure it began with
         due = scheduled_epoch(day, s.sched)
         if abs(when - due) > MAX_DELAY:
             continue
         out.append(Event(day, trip.route, trip_id, s.seq, s.stop_id, kind, due, when, when - due,
-                         pings[pos].vehicle))
+                         pings[at].vehicle))
     return out
 
 
