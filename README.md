@@ -17,7 +17,7 @@ number can be checked rather than argued about.
 | Collect | Every 30 s, WeGo's [GTFS-Realtime](https://gtfs.org/realtime/) vehicle positions: each bus, the trip it's serving, where it is, and when it reported. Four GitHub Actions shifts of about 5¼ hours cover the service day. |
 | Match | Each trip's reports are walked in time order against its **timepoints** in stop order, so a loop route passing the same corner twice is matched to the right visit. |
 | Time | The bus is at a stop while within 100 m and has left once it is 300 m away. Its **departure** is the last report at the stop plus half the gap to the next; at the end of a line it's the **arrival**. |
-| Score | Delay = observed − scheduled. **On time = no more than 1 minute early and no more than 5 minutes late.** At the end of a line only lateness counts. |
+| Score | Delay = observed − scheduled. **On time = 59 seconds early to 5 minutes 59 seconds late**, WeGo's own definition. At the end of a line only lateness counts. |
 | Report | Percentages with 95% (Wilson) ranges; routes and stops with fewer than 100 observed departures aren't ranked. |
 
 What's deliberately left out, and why:
@@ -30,9 +30,17 @@ What's deliberately left out, and why:
 - **Coverage is reported, not assumed.** The page says how many of the scheduled trips on
   collection days produced at least one scored timepoint.
 
-**The on-time definition.** WeGo's own definition wasn't found published. 1 minute early to 5
-minutes late is the range a Transportation Research Board study found matches most US agencies'
-definitions. The thresholds are settings in `src/wego_on_time/report.py`.
+**The on-time definition is WeGo's own.** The glossary in its
+[monthly board report](https://www.wegotransit.com/assets/1/27/December_2026_MTA_Board_Materials.pdf)
+counts a timepoint departure as on time from 59 seconds early to 5 minutes 59 seconds late, uses
+arrivals at the last stop of a trip, and counts early arrivals there as on time.
+
+**Correction, December 31, 2026.** Until then this README said WeGo's definition wasn't found
+published, and the site used 1 minute early to 5 minutes late, a range common among US agencies.
+That was wrong: WeGo publishes its definition every month. The old window called a bus late almost
+a minute sooner than WeGo does, so the site's percentages were lower than they should have been.
+The recorded delays didn't change, only where the line is drawn. The thresholds are settings in
+`src/wego_on_time/report.py`.
 
 ## Checking the method
 
@@ -50,7 +58,7 @@ really starts, and each is now a test in `tests/test_arrivals.py`:
 On that sample, departures from a trip's first stop recorded as early fell from 9.7% to 2.1%, the
 most extreme early departure went from 54 minutes to 4½, and a random audit of scored events
 matched their GPS tracks. Timing is to within about 15 seconds (half the 30-second reporting
-interval), well inside the 1- and 5-minute thresholds.
+interval), well inside the on-time window.
 
 ## Findings
 
