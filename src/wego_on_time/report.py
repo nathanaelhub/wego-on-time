@@ -205,13 +205,14 @@ def page(rep: dict) -> str:
 <p class="lede">Measured from WeGo's own live GPS feed: every bus, every 30 seconds, compared with the
 published schedule at its timepoints. On time is WeGo's own definition: 59 seconds early to 5 minutes 59 seconds late.</p>
 {note}
-<div class="big"><p><span class="num-big">{pct(o['on_time_pct'])}</span> of {o['n']:,} observed departures were on time
+<div class="big"><p><span class="num-big">{pct(o['on_time_pct'])}</span> of {o['n']:,} observed departures and end-of-line arrivals were on time
 <span class="muted">(95% range {pct(o['ci'][0])}–{pct(o['ci'][1])})</span>. {pct(o['early'] / o['n'] if o['n'] else None)} left early
 and {pct(o['late'] / o['n'] if o['n'] else None)} were 6 or more minutes late.</p>
 <p class="muted">{span} · {cov.get('trips_seen', 0):,} of {cov.get('trips_scheduled', 0):,} scheduled trips observed ({pct(cov.get('share'))}).</p></div>
 
 <h2>By route</h2>
-<p class=hint>Worst first. An early bus is as much a problem as a late one: riders who arrive on time miss it.</p>
+<p class=hint>Worst first. An early bus is as much a problem as a late one: riders who arrive on time miss it.
+Buses do best at the first stop of a trip. Routes 22, 29 and 64 are only timed at the ends of the line, so their figures look better than a like-for-like comparison would.</p>
 <div class="scroll"><table>{HEAD}<tbody>{routes}</tbody></table></div>
 {hidden_note}
 
@@ -234,10 +235,13 @@ reports for the trip it's serving.</li>
 estimates the schedule interpolates). Departure time is when the bus leaves the stop; at the end of a line,
 when it arrives.</li>
 <li>At the end of a line only lateness counts: arriving early at the last stop strands no one.</li>
+<li>A bus that drives through a stop between two reports is timed where the line between them passes it.</li>
 <li>A pass is only scored when reports are no more than 2 minutes apart around it, and a "delay" of more than
 an hour is treated as a mislabelled trip, not lateness.</li>
 <li>Coverage is the share of trips scheduled on collection days that produced at least one scored timepoint.
-Collection runs in shifts, so some trips around shift changes, and any outage of the feed, are missed.</li>
+Collection runs in shifts, so some trips around shift changes, and any outage of the feed, are missed.
+A bus that never ran isn't counted as late: it looks the same as one that wasn't watched.</li>
+<li>The 95% ranges come from how much service days differ: buses out on the same day share its weather and traffic.</li>
 <li>The on-time window is the one WeGo defines in its <a href="{DEFINITION_URL}">monthly board report</a> (Operations
 Dashboard Glossary). Until the end of 2026 this page used a stricter one, 1 minute early to 5 minutes late, so its
 percentages were lower. Not affiliated with WeGo.</li>

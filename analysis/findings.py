@@ -60,6 +60,32 @@ def with_range(rows, fn):
     return full, (max(0, lo), min(1, hi))
 
 
+def like_for_like(rows, route):
+    """A route's on-time share less the system's, first stops against first stops and later
+    stops against later stops, at the route's own mix; with a range over service days."""
+    def first(r):
+        return r["seq"] == 1
+
+    tally = defaultdict(lambda: [0, 0])
+    for r in rows:
+        for who in ("all", "route") if r["route"] == route else ("all",):
+            c = tally[(r["service_date"], who, first(r))]
+            c[0] += ok(r)
+            c[1] += 1
+    days = sorted({r["service_date"] for r in rows if r["route"] == route})
+
+    def diff(out=None):
+        s = defaultdict(lambda: [0, 0])
+        for (d, who, f), (k, n) in tally.items():
+            if d != out:
+                s[(who, f)][0] += k
+                s[(who, f)][1] += n
+        n = sum(s[("route", f)][1] for f in (True, False))
+        return sum(s[("route", f)][0] - s[("route", f)][1] * s[("all", f)][0] / s[("all", f)][1] for f in (True, False)) / n
+
+    return diff(), spread(diff(), [diff(d) for d in days])
+
+
 def spearman(a, b):
     def rank(x):
         s = sorted(range(len(x)), key=x.__getitem__)
@@ -164,26 +190,31 @@ def main():
     print(f"   without departures due in the 15 minutes before a gap: {p1(share(kept))} ({len(rows) - len(kept):,} left out)")
 
     print("\n4. Routes")
-    wego = {r["route"]: float(r["wego_on_time_pct"]) / 100
-            for r in csv.DictReader(open(HERE / "wego_published_2026_jul_sep.csv", encoding="utf-8"))}
+    with open(HERE / "wego_published_2026_jul_sep.csv", encoding="utf-8", newline="") as f:
+        wego = {r["route"]: float(r["wego_on_time_pct"]) / 100 for r in csv.DictReader(f)}
     by = defaultdict(list)
     for r in rows:
         by[r["route"]].append(r)
     table = []
     for rt, rs in by.items():
-        pl, plr = with_range(rs, share)
+        pl = share(rs)
         w, r95 = with_range(rs, lambda x: weighted(x, weights, cell))
         e = sum(status(r["delay"]) == "early" for r in rs) / len(rs)
         sch = sum(v for g, v in weights.items() if g[0] == rt)
         table.append(dict(route=rt, name=names[rt], n=len(rs), observed=len(rs) / sch, plain=pl, weighted=w, range=r95,
                           early=e, late=1 - pl - e, wego=wego.get(rt), days=len({r["service_date"] for r in rs})))
     table.sort(key=lambda t: t["weighted"])
-    print(f"   {'route':32s} {'n':>6s} {'seen':>5s} {'plain':>6s} {'weighted':>8s} {'range':>13s} {'early':>6s} {'late':>6s} {'WeGo':>6s}  vs system")
+    print(f"   {'route':32s} {'n':>6s} {'seen':>5s} {'plain':>6s} {'weighted':>8s} {'range':>13s} {'early':>6s} {'late':>6s} {'WeGo':>6s} {'1st stops':>9s} {'like for like':>20s}  vs system")
     for t in table:
-        v = "" if not t["range"] or t["n"] < 100 else "below" if t["range"][1] < wt else "above" if t["range"][0] > wt else ""
+        t["first_stops"] = sum(r["seq"] == 1 for r in by[t["route"]]) / t["n"]
+        t["like_for_like"], lr = like_for_like(rows, t["route"])
+        t["like_for_like_range"] = lr
+        v = ("" if not t["range"] or t["n"] < 100 or t["first_stops"] > .99
+             else "below" if t["range"][1] < wt and lr[1] < 0 else "above" if t["range"][0] > wt and lr[0] > 0 else "")
         t["against_system"] = v
         print(f"   {t['name'][:32]:32s} {t['n']:6,} {t['observed']:5.0%} {p1(t['plain']):>6s} {p1(t['weighted']):>8s} {rng(t['range']):>13s} "
-              f"{p1(t['early']):>6s} {p1(t['late']):>6s} {p1(t['wego']):>6s}  {v}{'  n<100' if t['n'] < 100 else ''}")
+              f"{p1(t['early']):>6s} {p1(t['late']):>6s} {p1(t['wego']):>6s} {t['first_stops']:9.0%} {100 * t['like_for_like']:+6.1f} ({100 * lr[0]:+.1f} to {100 * lr[1]:+.1f})"
+              f"  {v}{'  first stops only' if t['first_stops'] > .99 else ''}{'  n<100' if t['n'] < 100 else ''}")
     full = [t for t in table if t["n"] >= 100 and t["wego"]]
     print(f"   rank correlation with WeGo's table: {spearman([t['weighted'] for t in full], [t['wego'] for t in full]):.2f} ({len(full)} routes); "
           f"more than 10 points apart: {', '.join(t['name'] for t in full if abs(t['weighted'] - t['wego']) > .10) or 'none'}")
@@ -193,6 +224,13 @@ def main():
     print(f"   rank correlation, Dec 2–15 against Dec 16–30: {rho:.2f} ({len(good)} routes with 100+ departures in each half)")
     for half in (0, 1):
         print("   lowest five, half", half + 1, [names[rt] for rt in sorted(good, key=lambda rt: share(h[rt][half]))[:5]])
+
+    for s in (-15, 15):
+        x = [status(r["delay"] + s) for r in rows]
+        print(f"   if every time were {s:+d} s: on time {p1(x.count('on_time') / len(x))}, early {p1(x.count('early') / len(x))}, late {p1(x.count('late') / len(x))}")
+    firsts = [r for r in rows if r["seq"] == 1]
+    print(f"   first stops {p1(share(firsts))} (n={len(firsts):,}), later stops {p1(share([r for r in rows if r['seq'] > 1]))}")
+    print(f"   more than 10 minutes early: {sum(r['delay'] < -600 for r in rows)}")
 
     print("\n5. Time of day and kind of day")
     times = []

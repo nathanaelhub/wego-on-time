@@ -83,3 +83,15 @@ never "seen at a later timepoint" and its departure was dropped.
 New rule: a trip has also started once the bus has got four fifths of the way from its first stop
 to a later timepoint. The existing test for a bus that leaves and is only seen part of the way
 (800 m of 1,100 m) still has to come out unscored.
+
+## Amendment 3, December 31, 2026 (after the results were seen)
+
+A separate check rebuilt the main figures from this plan and the data alone, without seeing the
+script or its output. Every figure matched. It also found something this plan missed: on routes 22,
+29 and 64 every observed departure is a trip's first stop, and across the system first stops are 90%
+on time against 78% for later ones. First stops are from 10% to 100% of a route's departures, so part
+of any route ranking is only that mix.
+
+Change: routes are also compared like for like, first stops with first stops and later stops with
+later stops, each at the route's own mix. A route is called below or above the system only if its
+whole range says so both ways. Routes seen only at first stops aren't ranked.
