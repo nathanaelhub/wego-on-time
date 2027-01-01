@@ -1,9 +1,9 @@
 """Summaries of the observed timepoint events, and the static site that shows them.
 
-On time = no more than EARLY seconds early and no more than LATE seconds late,
-the range a Transportation Research Board study found most US agencies use
-(1 minute early to 5 minutes late). WeGo's own definition wasn't found
-published, so the thresholds are settings and the README says so.
+On time = no more than EARLY seconds early and no more than LATE seconds late.
+The window is WeGo's own, from the glossary in its monthly board report: 59
+seconds early to 5 minutes 59 seconds late, with early arrivals at the end of a
+line counted as on time.
 """
 
 from __future__ import annotations
@@ -17,12 +17,13 @@ from datetime import date, datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-EARLY, LATE = 60, 300
+EARLY, LATE = 59, 359  # seconds; WeGo's definition (see DEFINITION_URL)
 MIN_EVENTS = 100  # fewer than this and a route's percentage isn't shown
 TZ = ZoneInfo("America/Chicago")
 PERIODS = [(0, 7, "Early morning (before 7am)"), (7, 9, "Morning rush (7–9am)"), (9, 15, "Midday (9am–3pm)"),
            (15, 18, "Evening rush (3–6pm)"), (18, 21, "Evening (6–9pm)"), (21, 30, "Night (after 9pm)")]
 REPO = "https://github.com/nathanaelhub/wego-on-time"
+DEFINITION_URL = "https://www.wegotransit.com/assets/1/27/December_2026_MTA_Board_Materials.pdf"
 
 
 def status(delay: int, early: int = EARLY, late: int = LATE, kind: str = "dep") -> str:
@@ -181,11 +182,11 @@ def page(rep: dict) -> str:
 <main class="wrap">
 <h1>Are Nashville's buses on time?</h1>
 <p class="lede">Measured from WeGo's own live GPS feed: every bus, every 30 seconds, compared with the
-published schedule at its timepoints. On time means leaving no more than 1 minute early or 5 minutes late.</p>
+published schedule at its timepoints. On time is WeGo's own definition: 59 seconds early to 5 minutes 59 seconds late.</p>
 {note}
 <div class="big"><p><span class="num-big">{pct(o['on_time_pct'])}</span> of {o['n']:,} observed departures were on time
 <span class="muted">(95% range {pct(o['ci'][0])}–{pct(o['ci'][1])})</span>. {pct(o['early'] / o['n'] if o['n'] else None)} left early
-and {pct(o['late'] / o['n'] if o['n'] else None)} more than 5 minutes late.</p>
+and {pct(o['late'] / o['n'] if o['n'] else None)} were 6 or more minutes late.</p>
 <p class="muted">{span} · {cov.get('trips_seen', 0):,} of {cov.get('trips_scheduled', 0):,} scheduled trips observed ({pct(cov.get('share'))}).</p></div>
 
 <h2>By route</h2>
@@ -216,8 +217,9 @@ when it arrives.</li>
 an hour is treated as a mislabelled trip, not lateness.</li>
 <li>Coverage is the share of trips scheduled on collection days that produced at least one scored timepoint.
 Collection runs in shifts, so some trips around shift changes, and any outage of the feed, are missed.</li>
-<li>WeGo's own on-time definition wasn't found published; 1 minute early to 5 minutes late is the range a
-Transportation Research Board study found most US agencies use. Not affiliated with WeGo.</li>
+<li>The on-time window is the one WeGo defines in its <a href="{DEFINITION_URL}">monthly board report</a> (Operations
+Dashboard Glossary). Until the end of 2026 this page used a stricter one, 1 minute early to 5 minutes late, so its
+percentages were lower. Not affiliated with WeGo.</li>
 </ul>
 <p class=hint>Updated {e(rep['generated'])}. Data and code: <a href="{REPO}">github.com/nathanaelhub/wego-on-time</a>
 · <a href="report.json">report.json</a></p>

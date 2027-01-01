@@ -12,8 +12,9 @@ def ev(delay, route="52", stop="S1", day="20261109", hour=8):
             "sched": scheduled_epoch(day, hour * 3600), "observed": 0, "delay": delay}
 
 
-def test_on_time_is_one_minute_early_to_five_late_inclusive():
-    assert [status(d) for d in (-61, -60, 0, 300, 301)] == ["early", "on_time", "on_time", "on_time", "late"]
+def test_on_time_uses_wegos_own_window():
+    """59 seconds early to 5 minutes 59 seconds late, both inclusive (WeGo's board report glossary)."""
+    assert [status(d) for d in (-60, -59, 0, 359, 360)] == ["early", "on_time", "on_time", "on_time", "late"]
 
 
 def test_arriving_early_at_the_end_of_the_line_is_not_early():
@@ -53,6 +54,7 @@ def test_routes_with_too_few_departures_are_listed_but_not_ranked():
     assert "52 Nolensville Pike" in html and "fewer than 100" in html and "3 West End" in html
     assert "Early results" in html  # one day of data is labelled as such
     assert "125 of 250 scheduled trips" in html
+    assert "59 seconds early to 5 minutes 59 seconds late" in html and "found published" not in html
 
 
 def test_collector_keeps_each_report_once_and_survives_a_failed_poll(tmp_path: Path):
