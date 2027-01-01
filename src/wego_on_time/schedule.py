@@ -19,6 +19,7 @@ from zoneinfo import ZoneInfo
 
 GTFS_URL = "https://www.wegotransit.com/GoogleExport/google_transit.zip"
 TZ = ZoneInfo("America/Chicago")
+NOT_BUSES = {"90"}  # the WeGo Star train: in the schedule, never in the bus GPS feed
 UA = "wego-on-time (+https://github.com/nathanaelhub/wego-on-time)"
 
 
@@ -60,7 +61,8 @@ class Schedule:
         return start <= day <= end and datetime.strptime(day, "%Y%m%d").weekday() in weekdays
 
     def scheduled_trips(self, day: str) -> list[Trip]:
-        return [t for t in self.trips.values() if t.stops and self.runs_on(t.service_id, day)]
+        return [t for t in self.trips.values()
+                if t.stops and t.route not in NOT_BUSES and self.runs_on(t.service_id, day)]
 
 
 def nice(name: str) -> str:
