@@ -12,16 +12,21 @@ import html
 import json
 import math
 import statistics
+from bisect import bisect_right
 from collections import defaultdict
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
 EARLY, LATE = 59, 359  # seconds; WeGo's definition (see DEFINITION_URL)
 MIN_EVENTS = 100  # fewer than this and a route's percentage isn't shown
+MIN_DAYS = 14  # fewer than this and routes and stops aren't ranked
 TZ = ZoneInfo("America/Chicago")
 PERIODS = [(0, 7, "Early morning (before 7am)"), (7, 9, "Morning rush (7–9am)"), (9, 15, "Midday (9am–3pm)"),
            (15, 18, "Evening rush (3–6pm)"), (18, 21, "Evening (6–9pm)"), (21, 30, "Night (after 9pm)")]
+# First service day of each new WeGo timetable. Results are never pooled across one, so add the
+# next date here when WeGo announces it (changes usually come in early January and early July).
+TIMETABLE_CHANGES = ["20270103"]
 REPO = "https://github.com/nathanaelhub/wego-on-time"
 DEFINITION_URL = "https://www.wegotransit.com/assets/1/27/December_2026_MTA_Board_Materials.pdf"
 
@@ -94,6 +99,15 @@ def period(r: dict) -> str:
 
 def weekday(r: dict) -> bool:
     return datetime.strptime(r["service_date"], "%Y%m%d").weekday() < 5
+
+
+def by_timetable(rows: list[dict]) -> list[tuple[str | None, list[dict]]]:
+    """Rows split by the timetable they ran under, oldest first, each with the day the next
+    timetable replaced it (None if none has). Timetables without rows are left out."""
+    groups = defaultdict(list)
+    for r in rows:
+        groups[bisect_right(TIMETABLE_CHANGES, r["service_date"])].append(r)
+    return [((TIMETABLE_CHANGES + [None])[i], groups[i]) for i in sorted(groups)]
 
 
 def build_report(rows: list[dict], routes: dict[str, str], stops: dict[str, tuple], coverage: dict) -> dict:
@@ -171,13 +185,28 @@ def long_day(d: str) -> str:
     return f"{x:%B} {x.day}, {x.year}"
 
 
-def page(rep: dict) -> str:
+def day_span(days: list[str]) -> str:
+    if not days:
+        return "no days yet"
+    return long_day(days[0]) if len(days) == 1 else f"{long_day(days[0])} to {long_day(days[-1])}"
+
+
+def archive_name(replaced: str) -> str:
+    """The page of a timetable that was replaced on this day, named for its last day."""
+    return f"until-{datetime.strptime(replaced, '%Y%m%d').date() - timedelta(days=1)}"
+
+
+def page(rep: dict, earlier: list[tuple[str, dict]] = (), replaced: str | None = None) -> str:
+    """The front page, linking to the earlier timetables' pages; or, with `replaced` (the day a
+    new timetable took over), one of those earlier pages."""
     e = html.escape
     o, days, cov = rep["overall"], rep["days"], rep["coverage"]
-    span = ("no days yet" if not days else long_day(days[0]) if len(days) == 1
-            else f"{long_day(days[0])} to {long_day(days[-1])}")
-    prelim = len(days) < 14
+    span = day_span(days)
+    prelim = len(days) < MIN_DAYS
     shown = [r for r in rep["routes"] if r["shown"]]
+    if prelim:
+        shown.sort(key=lambda r: _route_key(r["route"]))
+    order = f"In route order: routes are ranked once there are {MIN_DAYS} days of results." if prelim else "Worst first."
     hidden = [r for r in rep["routes"] if not r["shown"]]
     routes = "".join(row(e(r["name"]), r) for r in shown)
     periods = "".join(row(e(p["period"]), p) for p in rep["by_period"])
@@ -187,6 +216,21 @@ def page(rep: dict) -> str:
     note = (f'<p class="note"><strong>Early results.</strong> This covers {len(days)} service '
             f'day{"s" if len(days) != 1 else ""}. Percentages settle after a few weeks of collection; '
             f'the 95% ranges show how much each could still move.</p>') if prelim else ""
+    if replaced:
+        note = (f'<p class="note"><strong>An earlier timetable.</strong> This page covers the timetable WeGo ran '
+                f'before {long_day(replaced)}. <a href="./">See the current one</a>.</p>')
+    elif earlier:
+        links = " and ".join(f'<a href="{archive_name(day)}.html">{pct(r["overall"]["on_time_pct"])} on time, '
+                             f'{day_span(r["days"])}</a>' for day, r in earlier)
+        note = (f'<p class="note"><strong>New timetable.</strong> WeGo started a new timetable on {long_day(earlier[-1][0])}, '
+                f'so this page starts over from that day. Before that: {links}.'
+                f'{" It&#x27;s too soon to compare the two." if prelim else ""}</p>{note}')
+    worst = "" if prelim else f"""<h2>Least reliable timepoints</h2>
+<p class=hint>Timepoints with at least {MIN_EVENTS} observed departures.</p>
+<div class="scroll"><table>{HEAD}<tbody>{stops}</tbody></table></div>
+"""
+    title = f"WeGo On Time: {span}" if replaced else "WeGo On Time"
+    data = f"{archive_name(replaced)}.json" if replaced else "report.json"
     hidden_note = (f'<p class=hint>{len(hidden)} route{"s" if len(hidden) != 1 else ""} with fewer than {MIN_EVENTS} '
                    f'observed departures so far aren\'t shown: {e(", ".join(r["name"] for r in hidden))}.</p>') if hidden else ""
     return f"""<!doctype html>
@@ -194,7 +238,7 @@ def page(rep: dict) -> str:
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>WeGo On Time</title>
+<title>{title}</title>
 <meta name="description" content="How often Nashville's WeGo buses leave their timepoints on time, measured from WeGo's own live GPS feed.">
 <link rel="stylesheet" href="style.css">
 </head>
@@ -211,7 +255,7 @@ and {pct(o['late'] / o['n'] if o['n'] else None)} were 6 or more minutes late.</
 <p class="muted">{span} · {cov.get('trips_seen', 0):,} of {cov.get('trips_scheduled', 0):,} scheduled trips observed ({pct(cov.get('share'))}).</p></div>
 
 <h2>By route</h2>
-<p class=hint>Worst first. An early bus is as much a problem as a late one: riders who arrive on time miss it.
+<p class=hint>{order} An early bus is as much a problem as a late one: riders who arrive on time miss it.
 Buses do best at the first stop of a trip. Routes 22, 29 and 64 are only timed at the ends of the line, so their figures look better than a like-for-like comparison would.</p>
 <div class="scroll"><table>{HEAD}<tbody>{routes}</tbody></table></div>
 {hidden_note}
@@ -222,10 +266,7 @@ Buses do best at the first stop of a trip. Routes 22, 29 and 64 are only timed a
 <h2>Weekdays and weekends</h2>
 <div class="scroll"><table>{HEAD}<tbody>{daytypes}</tbody></table></div>
 
-<h2>Least reliable timepoints</h2>
-<p class=hint>Timepoints with at least {MIN_EVENTS} observed departures.</p>
-<div class="scroll"><table>{HEAD}<tbody>{stops}</tbody></table></div>
-
+{worst}
 <section class="about">
 <h2>How it's measured</h2>
 <ul>
@@ -241,13 +282,15 @@ an hour is treated as a mislabelled trip, not lateness.</li>
 <li>Coverage is the share of trips scheduled on collection days that produced at least one scored timepoint.
 Collection runs in shifts, so some trips around shift changes, and any outage of the feed, are missed.
 A bus that never ran isn't counted as late: it looks the same as one that wasn't watched.</li>
+<li>WeGo changes its timetable about twice a year. Each timetable's results are kept on their own page, because a
+route's trips and running times change with it.</li>
 <li>The 95% ranges come from how much service days differ: buses out on the same day share its weather and traffic.</li>
 <li>The on-time window is the one WeGo defines in its <a href="{DEFINITION_URL}">monthly board report</a> (Operations
 Dashboard Glossary). Until the end of 2026 this page used a stricter one, 1 minute early to 5 minutes late, so its
 percentages were lower. Not affiliated with WeGo.</li>
 </ul>
 <p class=hint>Updated {e(rep['generated'])}. Data and code: <a href="{REPO}">github.com/nathanaelhub/wego-on-time</a>
-· <a href="report.json">report.json</a></p>
+· <a href="{data}">{data}</a></p>
 </section>
 </main>
 </body>
@@ -255,9 +298,12 @@ percentages were lower. Not affiliated with WeGo.</li>
 """
 
 
-def write_site(rep: dict, out: Path, css: Path) -> Path:
+def write_site(rep: dict, out: Path, css: Path, earlier: list[tuple[str, dict]] = ()) -> Path:
     out.mkdir(parents=True, exist_ok=True)
-    (out / "index.html").write_text(page(rep), encoding="utf-8")
+    (out / "index.html").write_text(page(rep, earlier), encoding="utf-8")
     (out / "report.json").write_text(json.dumps(rep, indent=1), encoding="utf-8")
+    for replaced, r in earlier:
+        (out / f"{archive_name(replaced)}.html").write_text(page(r, replaced=replaced), encoding="utf-8")
+        (out / f"{archive_name(replaced)}.json").write_text(json.dumps(r, indent=1), encoding="utf-8")
     (out / "style.css").write_text(css.read_text(encoding="utf-8"), encoding="utf-8")
     return out
