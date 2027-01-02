@@ -19,7 +19,7 @@ raw counts open, so the numbers can be checked rather than argued about.
 | Match | Each trip's reports are walked in time order against its **timepoints** in stop order, so a loop route passing the same corner twice is matched to the right visit. |
 | Time | The bus is at a stop while within 100 m and has left once it is 300 m away. Its **departure** is the last report at the stop plus half the gap to the next; at the end of a line it's the **arrival**. A bus that drives through between two reports is timed where the line between them passes within 100 m of the stop. |
 | Score | Delay = observed − scheduled. **On time = 59 seconds early to 5 minutes 59 seconds late**, WeGo's own definition. At the end of a line only lateness counts. |
-| Report | Percentages with 95% ranges that come from how much service days differ, because buses out on the same day share its weather and traffic. Routes and stops with fewer than 100 observed departures aren't ranked. |
+| Report | Percentages with 95% ranges that come from how much service days differ, because buses out on the same day share its weather and traffic. Routes and stops with fewer than 100 observed departures aren't ranked, and none are until there are 14 days of results. |
 
 What's deliberately left out, and why:
 
@@ -28,6 +28,11 @@ What's deliberately left out, and why:
 - **A pass seen through a gap of more than 2 minutes between reports isn't scored**: the bus could
   have been anywhere in between.
 - **A "delay" of more than an hour is dropped** as a trip mislabelled in the feed, not lateness.
+- **Two timetables are never pooled.** WeGo changes its timetable about twice a year, and a route can look
+  better or worse only because its schedule changed. The site's front page covers the newest timetable and
+  each earlier one keeps its own page. The first split is January 3, 2027, when route 73 starts and
+  routes 8 and 19 run more often. The change dates are `TIMETABLE_CHANGES` in `src/wego_on_time/report.py`,
+  which needs the next one added by hand, usually early July.
 - **Coverage is reported, not assumed.** The page says how many of the scheduled trips on
   collection days produced at least one scored timepoint.
 

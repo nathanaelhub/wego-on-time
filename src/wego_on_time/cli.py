@@ -38,12 +38,15 @@ def site(out: Path, gtfs: str | None) -> Path:
     sched = load_schedule(gtfs)
     rows = arrivals.read_events(EVENTS)
     counts = json.loads(SCHEDULED.read_text()) if SCHEDULED.exists() else {}
-    days = sorted({r["service_date"] for r in rows})
-    seen = len({(r["service_date"], r["trip_id"]) for r in rows})
-    planned = sum(counts.get(d, 0) for d in days)
-    cov = {"trips_seen": seen, "trips_scheduled": planned, "share": seen / planned if planned else None}
-    rep = report.build_report(rows, sched.routes, sched.stops, cov)
-    return report.write_site(rep, out, ROOT / "site" / "style.css")
+
+    def build(rows):
+        seen = len({(r["service_date"], r["trip_id"]) for r in rows})
+        planned = sum(counts.get(d, 0) for d in {r["service_date"] for r in rows})
+        cov = {"trips_seen": seen, "trips_scheduled": planned, "share": seen / planned if planned else None}
+        return report.build_report(rows, sched.routes, sched.stops, cov)
+
+    *earlier, (_, current) = report.by_timetable(rows) or [(None, [])]
+    return report.write_site(build(current), out, ROOT / "site" / "style.css", [(day, build(rs)) for day, rs in earlier])
 
 
 def main(argv=None):

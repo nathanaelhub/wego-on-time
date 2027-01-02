@@ -57,6 +57,26 @@ def test_routes_with_too_few_departures_are_listed_but_not_ranked():
     assert "59 seconds early to 5 minutes 59 seconds late" in html and "found published" not in html
 
 
+def html_for(days: int) -> str:
+    """A page over this many days, where route 52 is always late and route 3 never is."""
+    rows_ = [dict(ev(delay, route=route, stop=stop, day=f"202611{9 + d:02}"), trip_id=f"{route}-{d}-{i}")
+             for d in range(days) for i in range(120) for route, stop, delay in [("52", "S1", 400), ("3", "S2", 0)]]
+    return page(build_report(rows_, {"52": "52 Nolensville Pike", "3": "3 West End"},
+                             {"S1": (0, 0, "MAIN ST"), "S2": (0, 0, "SIDE ST")}, {}))
+
+
+def test_no_route_or_stop_is_called_worst_on_less_than_two_weeks():
+    html = html_for(13)
+    assert html.index("3 West End") < html.index("52 Nolensville Pike")  # by number
+    assert "Worst first" not in html and "Least reliable" not in html and "Main St" not in html
+
+
+def test_routes_and_stops_are_ranked_from_two_weeks_on():
+    html = html_for(14)
+    assert html.index("52 Nolensville Pike") < html.index("3 West End")
+    assert "Worst first" in html and "Least reliable" in html and "Main St" in html
+
+
 def test_collector_keeps_each_report_once_and_survives_a_failed_poll(tmp_path: Path):
     from google.transit import gtfs_realtime_pb2 as g
 
